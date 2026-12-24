@@ -178,7 +178,7 @@ eval(struct expr *expr)
 			other forms of constant expressions (6.6p10), and some
 			programs expect this functionality.
 			*/
-			if (t->kind == TYPEPOINTER || t->prop & PROPINT && t->size == typelong.size)
+			if (t->kind == TYPEPOINTER || t->prop & PROPINT && t->size == typeuintptr->size)
 				expr = l;
 		}
 		break;

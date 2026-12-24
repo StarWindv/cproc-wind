@@ -292,6 +292,7 @@ extern struct token tok;
 
 void tokeninit(void);
 int tokenget(const void *, size_t);
+int tokenfind(const void *, size_t);
 void tokenprint(const struct token *, FILE *);
 char *tokenstr(enum tokenkind);
 char *tokencheck(const struct token *, enum tokenkind, const char *);
@@ -304,6 +305,10 @@ void scanfrom(const char *, FILE *);
 void scanopen(void);
 void scansetloc(struct location loc);
 void scan(struct token *);
+const char *scanpath(void);
+int scansearchidx(void);
+void scansetsearchidx(int);
+size_t scandepth(void);
 
 /* preprocessor */
 
@@ -314,7 +319,19 @@ enum ppflags {
 
 extern enum ppflags ppflags;
 
+enum incdir {
+	INCQUOTE,
+	INCUSER,
+	INCSYSTEM,
+	INCAFTER,
+};
+
+void ppaddincdir(const char *, enum incdir);
+void ppinitdefs(void);
+void ppdefine(const char *);
+void ppundefine(const char *);
 void ppinit(void);
+unsigned long long ppexpr(const struct token *, size_t, const struct location *);
 
 void next(void);
 bool peek(enum tokenkind);
@@ -356,10 +373,14 @@ struct target {
 	const char *name;
 	struct type *typevalist;
 	struct type *typewchar;
+	struct type *typeintptr;
+	struct type *typeuintptr;
 	int signedchar;
+	int longsize;
 };
 
 extern const struct target *targ;
+extern struct type *typeintptr, *typeuintptr;
 
 void targinit(const char *);
 

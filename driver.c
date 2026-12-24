@@ -7,12 +7,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <fcntl.h>
 #include <limits.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <sys/types.h>
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#else
+#include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "util.h"
 
@@ -119,6 +127,8 @@ changeext(const char *name, const char *ext)
 	size_t baselen;
 
 	slash = strrchr(name, '/');
+	if (!slash || (strrchr(name, '\\') && strrchr(name, '\\') > slash))
+		slash = strrchr(name, '\\');
 	if (slash)
 		name = slash + 1;
 	dot = strrchr(name, '.');
@@ -131,6 +141,103 @@ changeext(const char *name, const char *ext)
 	return result;
 }
 
+#ifdef _WIN32
+static char *
+maketemp(const char *ext)
+{
+	char dir[MAX_PATH], path[MAX_PATH * 2];
+	DWORD n;
+	HANDLE h;
+	static unsigned seq;
+
+	n = GetTempPathA(sizeof(dir), dir);
+	if (n == 0 || n >= sizeof(dir))
+		fatal("GetTempPath:");
+	do {
+		snprintf(path, sizeof(path), "%scproc-%lu-%u%s",
+			dir, (unsigned long)GetCurrentProcessId(), ++seq, ext);
+		h = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+			FILE_ATTRIBUTE_TEMPORARY, NULL);
+	} while (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_EXISTS);
+	if (h == INVALID_HANDLE_VALUE)
+		fatal("cannot create temporary file:");
+	CloseHandle(h);
+	return strdup(path);
+}
+
+static void
+appendarg(struct array *cmdline, const char *arg)
+{
+	size_t len, i, j, bs;
+	bool quote;
+
+	len = strlen(arg);
+	quote = len == 0 || strpbrk(arg, " \t\n\v\"") != NULL;
+	if (cmdline->len)
+		arrayaddbuf(cmdline, " ", 1);
+	if (!quote) {
+		arrayaddbuf(cmdline, arg, len);
+		return;
+	}
+	arrayaddbuf(cmdline, "\"", 1);
+	for (i = 0, bs = 0; i < len; ++i) {
+		if (arg[i] == '\\') {
+			++bs;
+		} else if (arg[i] == '"') {
+			for (j = 0; j < 2 * bs + 1; ++j)
+				arrayaddbuf(cmdline, "\\", 1);
+			arrayaddbuf(cmdline, "\"", 1);
+			bs = 0;
+		} else {
+			for (j = 0; j < bs; ++j)
+				arrayaddbuf(cmdline, "\\", 1);
+			bs = 0;
+			arrayaddbuf(cmdline, arg + i, 1);
+		}
+	}
+	for (j = 0; j < 2 * bs; ++j)
+		arrayaddbuf(cmdline, "\\", 1);
+	arrayaddbuf(cmdline, "\"", 1);
+}
+
+static int
+runcommand(struct array *args)
+{
+	struct array cmdline = {0};
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	char **arg, **argv;
+	DWORD status;
+
+	if (flags.verbose) {
+		fprintf(stderr, "%s: spawning", argv0);
+		for (arg = args->val; *arg; ++arg)
+			fprintf(stderr, " %s", *arg);
+		fputc('\n', stderr);
+	}
+	argv = args->val;
+	for (arg = argv; *arg; ++arg)
+		appendarg(&cmdline, *arg);
+	arrayaddbuf(&cmdline, "\0", 1);
+
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	if (!CreateProcessA(NULL, cmdline.val, NULL, NULL, TRUE, 0,
+			NULL, NULL, &si, &pi)) {
+		warn("%s: spawn \"%s\": %lu", "command", argv[0],
+			(unsigned long)GetLastError());
+		free(cmdline.val);
+		return -1;
+	}
+	free(cmdline.val);
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	if (!GetExitCodeProcess(pi.hProcess, &status))
+		status = 1;
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
+	return (int)status;
+}
+#else
 static int
 spawn(pid_t *pid, struct array *args, posix_spawn_file_actions_t *actions)
 {
@@ -219,7 +326,77 @@ succeeded(const char *phase, pid_t pid, int status)
 	}
 	return false;
 }
+#endif
 
+#ifdef _WIN32
+static void
+buildobj(struct input *input, char *output)
+{
+	struct stageinfo *s;
+	char *current, *stageout;
+	const char *ext;
+	size_t i;
+	int ret;
+	bool currenttemp, last;
+
+	if (input->filetype == OBJ)
+		return;
+	if (input->stages & 1<<LINK) {
+		input->stages &= ~(1<<LINK);
+		output = maketemp(".o");
+	} else if (output) {
+		if (strcmp(output, "-") == 0)
+			output = NULL;
+	} else if (input->stages & 1<<ASSEMBLE) {
+		output = changeext(input->name, "o");
+	} else if (input->stages & 1<<CODEGEN) {
+		output = changeext(input->name, "s");
+	} else if (input->stages & 1<<COMPILE) {
+		output = changeext(input->name, "qbe");
+	}
+	current = strcmp(input->name, "-") == 0 ? NULL : input->name;
+	currenttemp = false;
+	for (i = PREPROCESS; input->stages; ++i) {
+		if (!(input->stages & 1<<i))
+			continue;
+		input->stages &= ~(1<<i);
+		last = !input->stages;
+		if (last) {
+			stageout = output;
+		} else {
+			ext = i == PREPROCESS ? ".i" :
+			      i == COMPILE ? ".qbe" :
+			      i == CODEGEN ? ".s" : ".o";
+			stageout = maketemp(ext);
+		}
+		s = &stages[i];
+		s->cmd.len = s->cmdbase;
+		if (stageout) {
+			arrayaddptr(&s->cmd, "-o");
+			arrayaddptr(&s->cmd, stageout);
+		}
+		arrayaddptr(&s->cmd, current ? current : "-");
+		arrayaddptr(&s->cmd, NULL);
+		ret = runcommand(&s->cmd);
+		if (currenttemp) {
+			remove(current);
+			currenttemp = false;
+		}
+		if (ret != 0) {
+			if (ret > 0)
+				warn("%s: process exited with status %d", s->name, ret);
+			if (stageout)
+				remove(stageout);
+			exit(1);
+		}
+		if (!last) {
+			current = stageout;
+			currenttemp = true;
+		}
+	}
+	input->name = output;
+}
+#else
 static void
 buildobj(struct input *input, char *output)
 {
@@ -298,7 +475,42 @@ kill:
 		exit(1);
 	}
 }
+#endif
 
+#ifdef _WIN32
+static void
+buildexe(struct input *inputs, size_t ninputs, char *output)
+{
+	struct stageinfo *s = &stages[LINK];
+	size_t i;
+	int status;
+
+	arrayaddptr(&s->cmd, "-o");
+	arrayaddptr(&s->cmd, output);
+	if (!flags.nostdlib && startfiles[0])
+		arrayaddbuf(&s->cmd, startfiles, sizeof(startfiles));
+	for (i = 0; i < ninputs; ++i) {
+		if (inputs[i].lib)
+			arrayaddptr(&s->cmd, "-l");
+		arrayaddptr(&s->cmd, inputs[i].name);
+	}
+	if (!flags.nostdlib && endfiles[0])
+		arrayaddbuf(&s->cmd, endfiles, sizeof(endfiles));
+	arrayaddptr(&s->cmd, NULL);
+
+	status = runcommand(&s->cmd);
+	for (i = 0; i < ninputs; ++i) {
+		if (inputs[i].filetype != OBJ)
+			remove(inputs[i].name);
+	}
+	if (status != 0) {
+		if (status > 0)
+			warn("%s: process exited with status %d", s->name, status);
+		exit(1);
+	}
+	exit(0);
+}
+#else
 static void
 buildexe(struct input *inputs, size_t ninputs, char *output)
 {
@@ -331,6 +543,7 @@ buildexe(struct input *inputs, size_t ninputs, char *output)
 	}
 	exit(!succeeded(s->name, pid, status));
 }
+#endif
 
 static char *
 nextarg(char ***argv)
@@ -346,6 +559,28 @@ nextarg(char ***argv)
 static char *
 compilecommand(char *arg)
 {
+#ifdef _WIN32
+	char self[MAX_PATH * 4], *slash, *cmd;
+	DWORD n;
+
+	n = GetModuleFileNameA(NULL, self, sizeof(self) - 16);
+	if (n == 0 || n >= sizeof(self) - 16) {
+		if (strlen(arg) >= sizeof(self) - 16)
+			fatal("argv[0] is too large");
+		strcpy(self, arg);
+	}
+	slash = strrchr(self, '\\');
+	if (!slash || (strrchr(self, '/') && strrchr(self, '/') > slash))
+		slash = strrchr(self, '/');
+	if (slash)
+		strcpy(slash + 1, "cproc-qbe.exe");
+	else
+		strcpy(self, "cproc-qbe.exe");
+	cmd = strdup(self);
+	if (!cmd)
+		fatal("strdup:");
+	return cmd;
+#else
 	char self[PATH_MAX], *cmd;
 	size_t n;
 
@@ -363,6 +598,7 @@ compilecommand(char *arg)
 	if (!cmd)
 		fatal("strdup:");
 	return cmd;
+#endif
 }
 
 static int
@@ -393,14 +629,22 @@ main(int argc, char *argv[])
 		arch = "x86_64-sysv";
 		qbearch = "amd64_apple";
 	} else if (hasprefix(target, "x86_64-") || hasprefix(target, "amd64-")) {
-		arch = "x86_64-sysv";
-		qbearch = "amd64_sysv";
+		if (strstr(target, "mingw") || strstr(target, "windows")) {
+			arch = "x86_64-win64";
+			qbearch = "amd64_win";
+		} else {
+			arch = "x86_64-sysv";
+			qbearch = "amd64_sysv";
+		}
 	} else if (hasprefix(target, "aarch64-")) {
 		arch = "aarch64";
 		qbearch = "arm64";
 	} else if (hasprefix(target, "riscv64-")) {
 		arch = "riscv64";
 		qbearch = "rv64";
+	} else if (hasprefix(target, "wind")) {
+		arch = "wind";
+		qbearch = "wind";
 	} else {
 		fatal("unsupported target '%s'", target);
 	}

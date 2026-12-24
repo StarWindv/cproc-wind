@@ -289,9 +289,9 @@ convert(struct func *f, struct type *dst, struct type *src, struct value *l)
 	if (src == dst)
 		return l;
 	if (src->kind == TYPEPOINTER)
-		src = &typeulong;
+		src = typeuintptr;
 	if (dst->kind == TYPEPOINTER)
-		dst = &typeulong;
+		dst = typeuintptr;
 	if (dst->kind == TYPEVOID)
 		return NULL;
 	if (!(src->prop & PROPREAL) || !(dst->prop & PROPREAL))
@@ -372,7 +372,7 @@ calcvla(struct func *f, struct type *t)
 	if (!t->u.array.size) {
 		assert(t->base->size || t->base->kind == TYPEARRAY);
 		assert(t->u.array.length);
-		length = convert(f, &typeulong, t->u.array.length->type, funcexpr(f, t->u.array.length));
+		length = convert(f, typeuintptr, t->u.array.length->type, funcexpr(f, t->u.array.length));
 		basesize = t->base->size ? mkintconst(t->base->size) : t->base->u.array.size;
 		t->u.array.size = funcinst(f, IMUL, 'l', length, basesize);
 	}
@@ -468,7 +468,7 @@ funcstore(struct func *f, struct type *t, enum typequal tq, struct lvalue lval, 
 		funccopy(f, lval.addr, v, t->size, t->align);
 		break;
 	case TYPEPOINTER:
-		t = &typeulong;
+		t = typeuintptr;
 		/* fallthrough */
 	default:
 		assert(tp & PROPSCALAR);
@@ -871,7 +871,7 @@ funcexpr(struct func *f, struct expr *e)
 		r = funcexpr(f, e->u.binary.r);
 		t = e->u.binary.l->type;
 		if (t->kind == TYPEPOINTER)
-			t = &typeulong;
+			t = typeuintptr;
 		switch (e->op) {
 		case TMUL:
 			op = IMUL;

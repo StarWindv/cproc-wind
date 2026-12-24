@@ -40,6 +40,18 @@ tokeninit(void)
 }
 
 int
+tokenfind(const void *str, size_t len)
+{
+	struct mapkey k;
+	size_t i;
+
+	mapkey(&k, str, len);
+	if (!mapget(&tokmap, &k, &i))
+		return -1;
+	return tokmap.vals[i].i;
+}
+
+int
 tokenget(const void *str, size_t len)
 {
 	static char *pos, *end;

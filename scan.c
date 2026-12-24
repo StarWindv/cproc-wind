@@ -17,6 +17,8 @@ struct scanner {
 	bool usebuf;
 	bool sawspace;
 	FILE *file;
+	const char *path;
+	int searchidx;
 	struct location loc;
 	struct buffer buf;
 	struct scanner *next;
@@ -64,8 +66,17 @@ nextchar(struct scanner *s)
 		if (s->chr != '\\')
 			break;
 		c = getc(s->file);
-		if (c != '\n') {
-			ungetc(c, s->file);
+		if (c == '\r') {
+			int d = getc(s->file);
+			if (d != '\n') {
+				if (d != EOF)
+					ungetc(d, s->file);
+				ungetc(c, s->file);
+				break;
+			}
+		} else if (c != '\n') {
+			if (c != EOF)
+				ungetc(c, s->file);
 			break;
 		}
 		++s->loc.line, s->loc.col = 0;
@@ -288,6 +299,7 @@ again:
 	case '\t':
 	case '\f':
 	case '\v':
+	case '\r':
 		s->sawspace = true;
 		nextchar(s);
 		goto again;
@@ -425,6 +437,8 @@ scanfrom(const char *name, FILE *file)
 	s->buf.len = 0;
 	s->buf.cap = 0;
 	s->usebuf = false;
+	s->path = name;
+	s->searchidx = -1;
 	s->loc.file = name;
 	s->loc.line = 1;
 	s->loc.col = 0;
@@ -449,6 +463,35 @@ void
 scansetloc(struct location loc)
 {
 	scanner->loc = loc;
+}
+
+const char *
+scanpath(void)
+{
+	return scanner->path;
+}
+
+int
+scansearchidx(void)
+{
+	return scanner->searchidx;
+}
+
+void
+scansetsearchidx(int idx)
+{
+	scanner->searchidx = idx;
+}
+
+size_t
+scandepth(void)
+{
+	struct scanner *s;
+	size_t n;
+
+	for (s = scanner, n = 0; s; s = s->next)
+		++n;
+	return n;
 }
 
 static void

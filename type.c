@@ -129,7 +129,7 @@ typerank(struct type *t)
 	case TYPECHAR:   return 0x081;
 	case TYPESHORT:  return 0x101;
 	case TYPEINT:    return 0x201;
-	case TYPELONG:   return t->size << 3 + 4 | 0x1;
+	case TYPELONG:   return t->size == 8 ? 0x401 : 0x202;
 	case TYPELLONG:  return 0x402;
 	case TYPEBITINT: return t->u.arith.width << 4;
 	}

@@ -31,6 +31,9 @@ SRC=\
 	main.c\
 	map.c\
 	pp.c\
+	ppdef.c\
+	ppdir.c\
+	ppexpr.c\
 	scan.c\
 	scope.c\
 	stmt.c\
@@ -44,6 +47,7 @@ SRC=\
 OBJ=$(SRC:%.c=$(objdir)/%.o)
 HDR=\
 	cc.h\
+	ppint.h\
 	tokens.h\
 	util.h
 
@@ -59,6 +63,9 @@ $(objdir)/init.o    : init.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -
 $(objdir)/main.o    : main.c    $(HDR) arg.h    $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ main.c
 $(objdir)/map.o     : map.c     util.h          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ map.c
 $(objdir)/pp.o      : pp.c      $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ pp.c
+$(objdir)/ppdef.o   : ppdef.c   $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ ppdef.c
+$(objdir)/ppdir.o   : ppdir.c   $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ ppdir.c
+$(objdir)/ppexpr.o  : ppexpr.c  $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ ppexpr.c
 $(objdir)/qbe.o     : qbe.c     $(HDR) ops.h    $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ qbe.c
 $(objdir)/scan.o    : scan.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ scan.c
 $(objdir)/scope.o   : scope.c   $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ scope.c

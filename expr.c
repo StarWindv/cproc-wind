@@ -255,10 +255,10 @@ mksizeofexpr(struct type *t) {
 	struct expr *e;
 
 	if (t->kind == TYPEARRAY && t->size == 0) {
-		e = mkexpr(EXPRSIZEOF, &typeulong, NULL);
+		e = mkexpr(EXPRSIZEOF, typeuintptr, NULL);
 		e->u.szof.type = t;
 	} else {
-		e = mkconstexpr(&typeulong, t->size);
+		e = mkconstexpr(typeuintptr, t->size);
 	}
 
 	return e;
@@ -341,7 +341,7 @@ mkbinaryexpr(struct location *loc, enum tokenkind op, struct expr *l, struct exp
 		t = l->type;
 		if (t->base->incomplete || t->base->kind == TYPEFUNC)
 			error(loc, "pointer operand to '+' must be to complete object type");
-		r = mkbinaryexpr(loc, TMUL, exprconvert(r, &typeulong), mksizeofexpr(t->base));
+		r = mkbinaryexpr(loc, TMUL, exprconvert(r, typeuintptr), mksizeofexpr(t->base));
 		break;
 	case TSUB:
 		if (lp & PROPARITH && rp & PROPARITH) {
@@ -354,13 +354,13 @@ mkbinaryexpr(struct location *loc, enum tokenkind op, struct expr *l, struct exp
 			error(loc, "pointer operand to '-' must be to complete object type");
 		if (rp & PROPINT) {
 			t = l->type;
-			r = mkbinaryexpr(loc, TMUL, exprconvert(r, &typeulong), mksizeofexpr(t->base));
+			r = mkbinaryexpr(loc, TMUL, exprconvert(r, typeuintptr), mksizeofexpr(t->base));
 		} else {
 			if (!typecompatible(l->type->base, r->type->base))
 				error(&tok.loc, "pointer operands to '-' are to incompatible types");
 			op = TDIV;
-			t = &typelong;
-			e = mkbinaryexpr(loc, TSUB, exprconvert(l, &typelong), exprconvert(r, &typelong));
+			t = typeintptr;
+			e = mkbinaryexpr(loc, TSUB, exprconvert(l, typeintptr), exprconvert(r, typeintptr));
 			r = mksizeofexpr(l->type->base);
 			l = e;
 		}
@@ -864,7 +864,7 @@ builtinfunc(struct scope *s, enum builtinkind kind)
 
 	switch (kind) {
 	case BUILTINALLOCA:
-		e = exprassign(assignexpr(s), &typeulong);
+		e = exprassign(assignexpr(s), typeuintptr);
 		e = mkexpr(EXPRBUILTIN, mkpointertype(&typevoid, QUALNONE), e);
 		e->u.builtin.kind = BUILTINALLOCA;
 		break;
@@ -902,7 +902,7 @@ builtinfunc(struct scope *s, enum builtinkind kind)
 		if (!m)
 			error(&tok.loc, "struct/union has no member named '%s'", name);
 		designator(s, m->type, &offset);
-		e = mkconstexpr(&typeulong, offset);
+		e = mkconstexpr(typeuintptr, offset);
 		break;
 	case BUILTINTYPESCOMPATIBLEP:
 		t = typename(s, NULL, NULL);
@@ -1063,7 +1063,7 @@ postfixexpr(struct scope *s, struct expr *r)
 			m = typemember(t, tokenstr(tok.kind), &offset);
 			if (!m)
 				error(&tok.loc, "struct/union has no member named '%s'", tok.lit);
-			r = mkbinaryexpr(&tok.loc, TADD, exprconvert(r, &typeulong), mkconstexpr(&typeulong, offset));
+			r = mkbinaryexpr(&tok.loc, TADD, exprconvert(r, typeuintptr), mkconstexpr(typeuintptr, offset));
 			r->type = mkpointertype(m->type, tq | m->qual);
 			r = mkunaryexpr(TMUL, r);
 			r->lvalue = lvalue;
@@ -1178,14 +1178,14 @@ unaryexpr(struct scope *s)
 		if (t->kind == TYPEFUNC)
 			error(&tok.loc, "%s operator applied to function type", tokenstr(op));
 		if (t->kind == TYPEARRAY && t->size == 0 && op == TSIZEOF) {
-			e = mkexpr(EXPRSIZEOF, &typeulong, e);
+			e = mkexpr(EXPRSIZEOF, typeuintptr, e);
 			e->u.szof.type = t;
 		} else {
 			/*
 			XXX: __alignof__ is not the same as alignof on 32-bit archs
 			this needs to be considered if we gain support for those archs
 			*/
-			e = mkconstexpr(&typeulong, op == TSIZEOF ? t->size : t->align);
+			e = mkconstexpr(typeuintptr, op == TSIZEOF ? t->size : t->align);
 		}
 		break;
 	default:
